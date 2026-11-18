@@ -10,7 +10,7 @@ nltk==3.8.1
 numpy==1.26.4
 omegaconf==2.3.0
 pandas==2.2.2
-pip==24.0
+#pip==24.0
 pre-commit==3.7.1
 pytest-benchmark==4.0.0
 pytest-cov==5.0.0
