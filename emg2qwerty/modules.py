@@ -4,6 +4,7 @@
 # This source code is licensed under the license found in the
 # LICENSE file in the root directory of this source tree.
 
+import math
 from collections.abc import Sequence
 
 import torch
@@ -278,3 +279,104 @@ class TDSConvEncoder(nn.Module):
 
     def forward(self, inputs: torch.Tensor) -> torch.Tensor:
         return self.tds_conv_blocks(inputs)  # (T, N, num_features)
+
+class SinusoidalPositionalEncoding(nn.Module):
+    def __init__(self, d_model: int, dropout: float = 0.1) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.dropout = nn.Dropout(p=dropout)
+        self._pe_cache: torch.Tensor | None = None
+
+    def _get_pe(self, seq_len: int, device: torch.device) -> torch.Tensor:
+        if (
+            self._pe_cache is None
+            or self._pe_cache.size(0) < seq_len
+            or self._pe_cache.device != device
+        ):
+            position = torch.arange(seq_len, device=device, dtype=torch.float32).unsqueeze(1)
+            div_term = torch.exp(torch.arange(0, self.d_model, 2, device=device, dtype=torch.float32) * (-math.log(10000.0) / self.d_model))
+            pe = torch.zeros(seq_len, 1, self.d_model, device=device, dtype=torch.float32)
+            pe[:, 0, 0::2] = torch.sin(position * div_term)
+            pe[:, 0, 1::2] = torch.cos(position * div_term[: self.d_model // 2])
+            self._pe_cache = pe
+        return self._pe_cache[:seq_len]
+
+    def forward(self, inputs: torch.Tensor) -> torch.Tensor:
+        pe = self._get_pe(inputs.size(0), inputs.device).to(dtype=inputs.dtype)
+        return self.dropout(inputs + pe)
+
+class TransformerEncoder(nn.Module):
+    def __init__(self,
+                 num_features: int,
+                 d_model: int = 256,
+                 nhead: int = 4,
+                 num_layers: int = 4,
+                 dim_feedforward: int = 1024,
+                 dropout: float = 0.1,
+                 activation: str = "gelu",
+                 eval_chunk_size: int | None= 500,
+                 eval_chunk_context: int = 64,
+                #  max_len=20000
+    ) -> None:
+        super().__init__()
+        assert d_model % nhead == 0, "d_model must be divisible by nhead"
+        if eval_chunk_size is not None:
+            assert eval_chunk_size > 0, "eval_chunk_size must be positive"
+            # assert eval_chunk_context < eval_chunk_size, "eval_chunk_context must be less than eval_chunk_size"
+        assert eval_chunk_context >= 0, "eval_chunk_context must be non-negative"
+
+        self.d_model = d_model
+        self.eval_chunk_size = eval_chunk_size
+        self.eval_chunk_context = eval_chunk_context
+
+        self.in_proj = nn.Linear(num_features, d_model)
+        self.pos_encoder = SinusoidalPositionalEncoding(d_model, dropout=dropout) # or nn.Parameter(torch.zeros(max_len, 1, d_model))
+        encoder_layer = nn.TransformerEncoderLayer(d_model=d_model,
+                                                   nhead=nhead,
+                                                   dim_feedforward=dim_feedforward,
+                                                   dropout=dropout,
+                                                   activation=activation,
+                                                   batch_first=False,
+                                                   norm_first=True
+        ) # (T, N, C) input
+        self.encoder = nn.TransformerEncoder(encoder_layer,
+                                             num_layers=num_layers,
+                                             norm=nn.LayerNorm(d_model),
+                                             enable_nested_tensor=False
+        )
+
+    def _encode_sequence(self, x: torch.Tensor, src_key_padding_mask: torch.Tensor | None = None) -> torch.Tensor:
+        x = self.pos_encoder(x)
+        if src_key_padding_mask is None or not src_key_padding_mask.any():
+            return self.encoder(x)
+
+        all_masked = src_key_padding_mask.all(dim=1)
+        if all_masked.any():
+            safe_mask = src_key_padding_mask.clone()
+            safe_mask[all_masked, 0] = False
+            out = self.encoder(x, src_key_padding_mask=safe_mask)
+            return out.masked_fill(all_masked.view(1, -1, 1), 0.0)
+
+        return self.encoder(x, src_key_padding_mask=src_key_padding_mask)
+
+    def forward(self, inputs: torch.Tensor, src_key_padding_mask: torch.Tensor | None = None) -> torch.Tensor:
+        x = self.in_proj(inputs)
+        T = x.size(0)
+        
+        if (not self.training and self.eval_chunk_size is not None and T > self.eval_chunk_size):
+            chunks: list[torch.Tensor] = []
+            for start in range(0, T, self.eval_chunk_size):
+                end = min(start + self.eval_chunk_size, T)
+                in_start = max(0, start - self.eval_chunk_context)
+                in_end = min(T, end + self.eval_chunk_context)
+
+                chunk_x = x[in_start:in_end]
+                chunk_mask = (
+                    src_key_padding_mask[:, in_start:in_end]
+                    if src_key_padding_mask is not None
+                    else None
+                )
+                chunk_out = self._encode_sequence(chunk_x, src_key_padding_mask=chunk_mask)
+                chunks.append(chunk_out[start - in_start:end - in_start])
+            return torch.cat(chunks, dim=0)
+        return self._encode_sequence(x, src_key_padding_mask=src_key_padding_mask)
