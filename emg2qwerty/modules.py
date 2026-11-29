@@ -278,3 +278,12 @@ class TDSConvEncoder(nn.Module):
 
     def forward(self, inputs: torch.Tensor) -> torch.Tensor:
         return self.tds_conv_blocks(inputs)  # (T, N, num_features)
+
+class GRUEncoder(nn.Module):
+    def __init__(self, input_size: int, hidden_size: int) -> None:
+        super().__init__()
+        self.gru = nn.GRU(input_size=input_size, hidden_size=hidden_size)
+
+    def forward(self, inputs: torch.Tensor) -> torch.Tensor:
+        outputs, final_state = self.gru(inputs)
+        return outputs
