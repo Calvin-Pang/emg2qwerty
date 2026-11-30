@@ -6,3 +6,31 @@
 2026-11-30 09:26:08 start run09 ctc_beam val
 2026-11-30 09:41:37 end run08 ctc_beam val exit 0
 2026-11-30 09:43:28 end run09 ctc_beam val exit 0
+2026-11-30 09:44:14 start run08 ctc_beam test
+2026-11-30 09:44:14 start run09 ctc_beam test
+2026-11-30 09:44:14 start run01 ctc_greedy test
+2026-11-30 09:44:34 end run01 ctc_greedy test exit 0
+2026-11-30 09:44:34 start run02 ctc_greedy test
+2026-11-30 09:44:57 end run02 ctc_greedy test exit 1
+2026-11-30 09:44:57 start run03 ctc_greedy test
+2026-11-30 09:45:16 end run03 ctc_greedy test exit 1
+2026-11-30 09:45:16 start run04 ctc_greedy test
+2026-11-30 10:05:25 end run09 ctc_beam test exit 0
+2026-11-30 10:05:36 end run08 ctc_beam test exit 0
+2026-11-30 10:05:48 start run02 ctc_greedy test
+2026-11-30 10:06:05 end run02 ctc_greedy test exit 0
+2026-11-30 10:06:05 start run03 ctc_greedy test
+2026-11-30 10:06:22 end run03 ctc_greedy test exit 0
+2026-11-30 10:06:22 start run04 ctc_greedy test
+2026-11-30 10:06:40 end run04 ctc_greedy test exit 0
+2026-11-30 10:06:40 start run05 ctc_greedy test
+2026-11-30 10:06:58 end run05 ctc_greedy test exit 0
+2026-11-30 10:06:58 start run06 ctc_greedy test
+2026-11-30 10:07:20 end run06 ctc_greedy test exit 0
+2026-11-30 10:07:20 start run07 ctc_greedy test
+2026-11-30 10:07:40 end run07 ctc_greedy test exit 0
+2026-11-30 10:07:40 start run08 ctc_greedy test
+2026-11-30 10:08:02 end run08 ctc_greedy test exit 0
+2026-11-30 10:08:02 start run09 ctc_greedy test
+2026-11-30 10:08:22 end run09 ctc_greedy test exit 0
+ALL_GREEDY_DONE

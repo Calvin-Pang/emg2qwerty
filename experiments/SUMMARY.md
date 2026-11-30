@@ -1,7 +1,7 @@
 # Recurrent-model experiments: summary (subject 89335547, val split only)
 
 All runs: 40 epochs, seed 1501, batch 32, 4 s windows, default augmentation, linear warmup (10 ep)
-+ cosine LR schedule, greedy CTC decoding, 1× L4. **The test set has not been evaluated.**
++ cosine LR schedule, greedy CTC decoding, 1× L4. **Test results: see [10-final-eval/README.md](10-final-eval/README.md).** Final model: run 08 + beam/LM decoding, **test CER 7.46** (greedy 16.19; TDS greedy 24.01).
 Metric naming: in this repo `IER` = **missed** keys and `DER` = **extra** keys.
 
 | Run | Model | LN | Peak LR | Clip | Params | Val CER < 90 from | Best val CER | Missed | Wrong | Extra | Real-time capable |
@@ -29,9 +29,12 @@ Metric naming: in this repo `IER` = **missed** keys and `DER` = **extra** keys.
 6. **Memorization speed ≠ final quality.** The hybrid was the slowest passing model on the one-batch test, but at the time it generalized best.
 7. **The best model starts to overfit** (run 08: train 11.8 vs val 17.3). Earlier models had train ≈ val. Run 09 overfits more (9.5 vs 17.3). Dropout is now worth testing.
 
+8. **Held-out test confirms the val conclusions for bidirectional models** (run 08 greedy: val 17.12, test 16.19 vs TDS 24.01). Unidirectional GRUs degrade sharply on whole-session test decoding (run 02: val 50, test 81).
+9. **Beam search + character LM roughly halves CER** (run 08 test: 16.19 → 7.46), mainly by fixing wrong keys.
+
 ## Open caveats
 
 - A single seed per configuration. Val CER moves ±2–5 points between epochs at high LR, so gaps under ~3 points (e.g. run 07 vs TDS) aren't resolved. Run 08's 4.7-point lead over TDS also needs a second seed.
 - Faster-escaping models get more effective training under the fixed schedule, so "better architecture" and "trains faster" are partly confounded.
 - The bidirectional models (04, 06, 07, 08) can't decode in real time. Runs 02–07 used lr 3e-3 + clip. Run 08 matches TDS's lr 1e-3 but adds clipping and LayerNorm.
-- Deferred: beam search + character LM decoding (`decoder=ctc_beam`). Report it separately from greedy, for all models including TDS.
+- LM decoding was applied only to runs 08/09. Compare it with TDS only if TDS is LM-decoded too.
