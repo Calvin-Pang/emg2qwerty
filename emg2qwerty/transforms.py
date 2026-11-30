@@ -153,23 +153,21 @@ class TemporalAlignmentJitter:
 
         return torch.stack([left, right], dim=self.stack_dim)
 
+
 @dataclass
-class randomNoise:
+class RandomNoise:
+    """Add Gaussian noise independently to each EMG sample."""
+
     mean: float
     std: float
 
     def __post_init__(self) -> None:
-        assert self.std >= 0
+        if self.std < 0:
+            raise ValueError("Noise standard deviation must be nonnegative")
 
     def __call__(self, tensor: torch.Tensor) -> torch.Tensor:
-        assert tensor.shape[self.stack_dim] == 2
-        left, right = tensor.unbind(self.stack_dim)
-        noise = torch.randn_like(left) * self.std + self.mean
-        noisy_left = left + noise
-        noise = torch.randn_like(right) * self.std + self.mean
-        noisy_right = right + noise
-
-        return torch.stack([noisy_left, noisy_right], dim=self.stack_dim)
+        noise = torch.randn_like(tensor) * self.std + self.mean
+        return tensor + noise
 
 
 @dataclass
