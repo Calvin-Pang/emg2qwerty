@@ -1,0 +1,37 @@
+"""Overfit one fixed batch. Usage: memo_overfit.py [steps] [lr] [clip] [hidden]"""
+import sys
+import time
+
+from memo_common import *
+
+steps = int(sys.argv[1]) if len(sys.argv) > 1 else 1500
+lr = float(sys.argv[2]) if len(sys.argv) > 2 else 1e-3
+clip = float(sys.argv[3]) if len(sys.argv) > 3 else 0.0
+hidden = int(sys.argv[4]) if len(sys.argv) > 4 else 256
+arch = sys.argv[5] if len(sys.argv) > 5 else "gru"
+
+torch.manual_seed(0)
+dev = "cuda"
+b = {k: v.to(dev) for k, v in fixed_batch().items()}
+m = build_tds() if arch == "tds" else build_gru(hidden)
+if arch == "gru_ln":  # insert LayerNorm(768) between Flatten and GRU
+    m.model.insert(3, torch.nn.LayerNorm(768))
+m = m.to(dev).train()
+opt = torch.optim.Adam(m.parameters(), lr=lr)
+tgt1 = text(b["targets"][: b["target_lengths"][1], 1].tolist())
+print(f"arch={arch} lr={lr} clip={clip} hidden={hidden}  target item1: {tgt1!r}")
+t0 = time.time()
+for step in range(steps + 1):
+    em = m(b["inputs"])
+    elen = b["input_lengths"] - (b["inputs"].shape[0] - em.shape[0])
+    loss = m.ctc_loss(em, b["targets"].T, elen, b["target_lengths"])
+    opt.zero_grad()
+    loss.backward()
+    gn = torch.nn.utils.clip_grad_norm_(m.parameters(), clip if clip > 0 else 1e9)
+    opt.step()
+    if step % 100 == 0:
+        pb = em.detach().exp()[..., BLANK].mean().item()
+        dec = greedy(em.detach()[:, 1].cpu(), elen[1].item())
+        print(f"step {step:5d}  loss {loss.item():8.3f}  gradnorm {gn.item():9.2f}  "
+              f"P(blank) {pb:.3f}  item1: {dec[:40]!r}")
+print(f"done in {time.time() - t0:.0f}s")
