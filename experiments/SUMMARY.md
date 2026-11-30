@@ -12,9 +12,9 @@ Metric naming: in this repo `IER` = **missed** keys and `DER` = **extra** keys.
 | [05](05-gru2-ln/README.md) | GRU 2×256 | ✓ | 3e-3 | 1.0 | 1.62M | ep 11 | 42.18 | 14.24 | 24.99 | 2.95 | yes |
 | [06](06-bigru2x360-ln/README.md) | BiGRU 2×360 | ✓ | 3e-3 | 1.0 | 5.26M | ep 5 | 36.77 | 11.81 | 21.87 | 3.10 | no |
 | [04](04-bigru-ln/README.md) | BiGRU 1×256 | ✓ | 3e-3 | 1.0 | 2.03M | ep 7 | 33.54 | 10.52 | 19.38 | 3.63 | no |
-| [07](07-tds2-bigru2x224-ln/README.md) | **TDS×2 → BiGRU 2×224** | ✓ | 3e-3 | 1.0 | 5.10M | ep 7 | **22.82** | **4.56** | 15.42 | 2.84 | no |
-| TDS baseline (teammate) | TDS conv ×4 | – | 1e-3 | – | 5.29M | – | **21.80** | 6.03* | **14.16** | 1.62* | ~100 ms lookahead |
-| 08 (running) | BiGRU 2×360 | ✓ | **1e-3** | 1.0 | 5.26M | | | | | | no |
+| [07](07-tds2-bigru2x224-ln/README.md) | TDS×2 → BiGRU 2×224 | ✓ | 3e-3 | 1.0 | 5.10M | ep 7 | 22.82 | 4.56 | 15.42 | 2.84 | no |
+| TDS baseline (teammate) | TDS conv ×4 | – | 1e-3 | – | 5.29M | – | 21.80 | 6.03* | 14.16 | 1.62* | ~100 ms lookahead |
+| [08](08-bigru2x360-ln-lr1e-3/README.md) | **BiGRU 2×360** | ✓ | **1e-3** | 1.0 | 5.26M | ep 5 | **17.12** | **3.94** | **11.12** | 2.06 | no |
 
 \*The teammate's missed/extra columns still need checking against `val/IER`/`val/DER`.
 
@@ -22,13 +22,15 @@ Metric naming: in this repo `IER` = **missed** keys and `DER` = **extra** keys.
 
 1. **The default GRU collapses to blank** (run 01). The data pipeline is not at fault: TDS memorizes a fixed batch in 300 steps while the GRU barely does ([01-gru/memorization_test.md](01-gru/memorization_test.md)). Observed cause: slow escape from the CTC blank plateau. The GRU input gates saturate on unnormalized features, and the fixed cosine schedule decays the LR before the escape.
 2. **The optimization fixes are additive.** lr 3e-3 + clipping (99.7 → 67.6) and input LayerNorm (→ 50.2). Each makes the model escape earlier, which leaves more high-LR epochs to improve.
-3. **Recurrent depth and bidirectionality help, but size alone doesn't.** Depth gives −8 (run 05) and bidirectionality −16.7 (run 04), mostly by cutting missed keys. Scaling the BiGRU to TDS's size *hurt* at lr 3e-3 (run 06: 36.8): train and val CER stalled at peak LR. Run 08 tests whether a lower LR fixes this.
-4. **A conv front end closes the gap to TDS.** At equal size, TDS×2 → BiGRU reaches 22.8 (run 07) vs 36.8 for the pure BiGRU. Its error profile combines both parents: fewest missed keys of any model (BiGRU context), and wrong keys close to TDS (conv features).
-5. **Memorization speed ≠ final quality.** The hybrid was the slowest passing model on the one-batch test but generalizes best.
+3. **Recurrent depth and bidirectionality help** (run 05: −8, run 04: −16.7 vs run 02), mostly by cutting missed keys.
+4. **The best LR depends on model size.** lr 3e-3 was picked by memorization on the 1.22M GRU. On the TDS-sized BiGRU it stalls training (run 06: 36.8). The same model at lr 1e-3 (TDS's default) reaches **17.1 (run 08), the best of all runs, 4.7 below TDS**. Runs 04–07 are therefore "at lr 3e-3" results.
+5. **At lr 3e-3, a conv front end rescued the large model** (run 07 hybrid 22.8 vs run 06 36.8). Its error profile combines both parents: few missed keys (BiGRU context), wrong keys close to TDS (conv features). Whether the hybrid still helps at lr 1e-3 is untested, since run 07 was likely LR-limited too.
+6. **Memorization speed ≠ final quality.** The hybrid was the slowest passing model on the one-batch test, but at the time it generalized best.
+7. **The best model starts to overfit** (run 08: train 11.8 vs val 17.3). Earlier models had train ≈ val. Dropout is now worth testing.
 
 ## Open caveats
 
-- A single seed per configuration. Val CER moves ±2–5 points between epochs at high LR, so gaps under ~3 points (e.g. run 07 vs TDS) aren't resolved.
+- A single seed per configuration. Val CER moves ±2–5 points between epochs at high LR, so gaps under ~3 points (e.g. run 07 vs TDS) aren't resolved. Run 08's 4.7-point lead over TDS also needs a second seed.
 - Faster-escaping models get more effective training under the fixed schedule, so "better architecture" and "trains faster" are partly confounded.
-- The bidirectional models (04, 06, 07, 08) can't decode in real time. The GRU recipe (lr 3e-3 + clip) differs from TDS's (lr 1e-3, no clip).
+- The bidirectional models (04, 06, 07, 08) can't decode in real time. Runs 02–07 used lr 3e-3 + clip. Run 08 matches TDS's lr 1e-3 but adds clipping and LayerNorm.
 - Deferred: beam search + character LM decoding (`decoder=ctc_beam`). Report it separately from greedy, for all models including TDS.
