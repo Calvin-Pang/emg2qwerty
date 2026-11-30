@@ -285,6 +285,7 @@ class GRUCTCModule(CTCModule):
         optimizer: DictConfig,
         lr_scheduler: DictConfig,
         decoder: DictConfig,
+        input_norm: bool = False,
     ) -> None:
         super().__init__(decoder=decoder)
         self.save_hyperparameters()
@@ -304,7 +305,11 @@ class GRUCTCModule(CTCModule):
             ),
             # (T, N, num_features)
             nn.Flatten(start_dim=2),
-            GRUEncoder(input_size=num_features, hidden_size=hidden_size),
+            GRUEncoder(
+                input_size=num_features,
+                hidden_size=hidden_size,
+                input_norm=input_norm,
+            ),
             # (T, N, num_classes)
             nn.Linear(hidden_size, charset().num_classes),
             nn.LogSoftmax(dim=-1),

@@ -280,10 +280,17 @@ class TDSConvEncoder(nn.Module):
         return self.tds_conv_blocks(inputs)  # (T, N, num_features)
 
 class GRUEncoder(nn.Module):
-    def __init__(self, input_size: int, hidden_size: int) -> None:
+    """GRU over time. If ``input_norm`` is True, a LayerNorm over the feature
+    dim is applied first, keeping GRU gate pre-activations out of the
+    saturated range of sigmoid/tanh (see experiments/01-gru)."""
+
+    def __init__(
+        self, input_size: int, hidden_size: int, input_norm: bool = False
+    ) -> None:
         super().__init__()
+        self.input_norm = nn.LayerNorm(input_size) if input_norm else nn.Identity()
         self.gru = nn.GRU(input_size=input_size, hidden_size=hidden_size)
 
     def forward(self, inputs: torch.Tensor) -> torch.Tensor:
-        outputs, final_state = self.gru(inputs)
+        outputs, final_state = self.gru(self.input_norm(inputs))
         return outputs
