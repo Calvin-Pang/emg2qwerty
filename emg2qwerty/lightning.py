@@ -286,11 +286,18 @@ class GRUCTCModule(CTCModule):
         lr_scheduler: DictConfig,
         decoder: DictConfig,
         input_norm: bool = False,
+        bidirectional: bool = False,
     ) -> None:
         super().__init__(decoder=decoder)
         self.save_hyperparameters()
 
         num_features = self.NUM_BANDS * mlp_features[-1]
+        encoder = GRUEncoder(
+            input_size=num_features,
+            hidden_size=hidden_size,
+            input_norm=input_norm,
+            bidirectional=bidirectional,
+        )
 
         # Model
         # inputs: (T, N, bands=2, electrode_channels=16, freq)
@@ -305,12 +312,9 @@ class GRUCTCModule(CTCModule):
             ),
             # (T, N, num_features)
             nn.Flatten(start_dim=2),
-            GRUEncoder(
-                input_size=num_features,
-                hidden_size=hidden_size,
-                input_norm=input_norm,
-            ),
+            # (T, N, encoder.out_features)
+            encoder,
             # (T, N, num_classes)
-            nn.Linear(hidden_size, charset().num_classes),
+            nn.Linear(encoder.out_features, charset().num_classes),
             nn.LogSoftmax(dim=-1),
         )

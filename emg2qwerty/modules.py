@@ -282,14 +282,25 @@ class TDSConvEncoder(nn.Module):
 class GRUEncoder(nn.Module):
     """GRU over time. If ``input_norm`` is True, a LayerNorm over the feature
     dim is applied first, keeping GRU gate pre-activations out of the
-    saturated range of sigmoid/tanh (see experiments/01-gru)."""
+    saturated range of sigmoid/tanh (see experiments/01-gru).
+    If ``bidirectional`` is True, a second GRU reads the window backwards and
+    the outputs are concatenated, so ``out_features == 2 * hidden_size``."""
 
     def __init__(
-        self, input_size: int, hidden_size: int, input_norm: bool = False
+        self,
+        input_size: int,
+        hidden_size: int,
+        input_norm: bool = False,
+        bidirectional: bool = False,
     ) -> None:
         super().__init__()
         self.input_norm = nn.LayerNorm(input_size) if input_norm else nn.Identity()
-        self.gru = nn.GRU(input_size=input_size, hidden_size=hidden_size)
+        self.gru = nn.GRU(
+            input_size=input_size,
+            hidden_size=hidden_size,
+            bidirectional=bidirectional,
+        )
+        self.out_features = hidden_size * (2 if bidirectional else 1)
 
     def forward(self, inputs: torch.Tensor) -> torch.Tensor:
         outputs, final_state = self.gru(self.input_norm(inputs))
