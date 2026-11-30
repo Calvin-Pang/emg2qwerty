@@ -287,6 +287,8 @@ class GRUCTCModule(CTCModule):
         decoder: DictConfig,
         input_norm: bool = False,
         bidirectional: bool = False,
+        num_layers: int = 1,
+        dropout: float = 0.0,
     ) -> None:
         super().__init__(decoder=decoder)
         self.save_hyperparameters()
@@ -297,6 +299,8 @@ class GRUCTCModule(CTCModule):
             hidden_size=hidden_size,
             input_norm=input_norm,
             bidirectional=bidirectional,
+            num_layers=num_layers,
+            dropout=dropout,
         )
 
         # Model
