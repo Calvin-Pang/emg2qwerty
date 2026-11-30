@@ -1,0 +1,7 @@
+- model=gru_ctc
+- trainer.max_epochs=40
+- +trainer.limit_test_batches=0
+- +module.input_norm=true
+- optimizer.lr=3e-3
+- +trainer.gradient_clip_val=1.0
+- +module.num_layers=2
