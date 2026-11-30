@@ -1,0 +1,8 @@
+2026-11-30 09:22:03 start run08 ctc_greedy val
+2026-11-30 09:22:07 end run08 ctc_greedy val exit 0
+2026-11-30 09:22:16 start run08 ctc_greedy val
+2026-11-30 09:22:24 end run08 ctc_greedy val exit 0
+2026-11-30 09:22:30 start run08 ctc_beam val
+2026-11-30 09:26:08 start run09 ctc_beam val
+2026-11-30 09:41:37 end run08 ctc_beam val exit 0
+2026-11-30 09:43:28 end run09 ctc_beam val exit 0
