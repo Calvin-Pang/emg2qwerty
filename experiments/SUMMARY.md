@@ -15,6 +15,7 @@ Metric naming: in this repo `IER` = **missed** keys and `DER` = **extra** keys.
 | [07](07-tds2-bigru2x224-ln/README.md) | TDS×2 → BiGRU 2×224 | ✓ | 3e-3 | 1.0 | 5.10M | ep 7 | 22.82 | 4.56 | 15.42 | 2.84 | no |
 | TDS baseline (teammate) | TDS conv ×4 | – | 1e-3 | – | 5.29M | – | 21.80 | 6.03* | 14.16 | 1.62* | ~100 ms lookahead |
 | [08](08-bigru2x360-ln-lr1e-3/README.md) | **BiGRU 2×360** | ✓ | **1e-3** | 1.0 | 5.26M | ep 5 | **17.12** | **3.94** | **11.12** | 2.06 | no |
+| [09](09-tds2-bigru2x224-ln-lr1e-3/README.md) | **TDS×2 → BiGRU 2×224** | ✓ | **1e-3** | 1.0 | 5.10M | ep 6 | **17.01** | 2.57 | 12.25 | 2.19 | no |
 
 \*The teammate's missed/extra columns still need checking against `val/IER`/`val/DER`.
 
@@ -24,9 +25,9 @@ Metric naming: in this repo `IER` = **missed** keys and `DER` = **extra** keys.
 2. **The optimization fixes are additive.** lr 3e-3 + clipping (99.7 → 67.6) and input LayerNorm (→ 50.2). Each makes the model escape earlier, which leaves more high-LR epochs to improve.
 3. **Recurrent depth and bidirectionality help** (run 05: −8, run 04: −16.7 vs run 02), mostly by cutting missed keys.
 4. **The best LR depends on model size.** lr 3e-3 was picked by memorization on the 1.22M GRU. On the TDS-sized BiGRU it stalls training (run 06: 36.8). The same model at lr 1e-3 (TDS's default) reaches **17.1 (run 08), the best of all runs, 4.7 below TDS**. Runs 04–07 are therefore "at lr 3e-3" results.
-5. **At lr 3e-3, a conv front end rescued the large model** (run 07 hybrid 22.8 vs run 06 36.8). Its error profile combines both parents: few missed keys (BiGRU context), wrong keys close to TDS (conv features). Whether the hybrid still helps at lr 1e-3 is untested, since run 07 was likely LR-limited too.
+5. **The conv front end mainly helped trainability, not final accuracy.** At lr 3e-3 the hybrid beat the same-sized pure BiGRU by 14 points (run 07: 22.8 vs run 06: 36.8). At lr 1e-3 the two tie (run 09: 17.01 vs run 08: 17.12; mean over epochs 32–39: 17.55 vs 17.41). The hybrid learns faster mid-training and has fewer missed keys (2.6 vs 3.9), but more wrong keys (12.3 vs 11.1).
 6. **Memorization speed ≠ final quality.** The hybrid was the slowest passing model on the one-batch test, but at the time it generalized best.
-7. **The best model starts to overfit** (run 08: train 11.8 vs val 17.3). Earlier models had train ≈ val. Dropout is now worth testing.
+7. **The best model starts to overfit** (run 08: train 11.8 vs val 17.3). Earlier models had train ≈ val. Run 09 overfits more (9.5 vs 17.3). Dropout is now worth testing.
 
 ## Open caveats
 
