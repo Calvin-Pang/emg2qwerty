@@ -322,3 +322,65 @@ class GRUCTCModule(CTCModule):
             nn.Linear(encoder.out_features, charset().num_classes),
             nn.LogSoftmax(dim=-1),
         )
+
+class TDSGRUCTCModule(CTCModule):
+    """CNN+RNN hybrid: TDS conv blocks extract local temporal features, then a
+    GRU encoder models longer context (DeepSpeech2-style conv -> RNN -> CTC).
+    The TDS blocks use valid convolutions, so the output is shorter than the
+    input by (receptive field - 1) frames; CTCModule._step accounts for that."""
+
+    NUM_BANDS: ClassVar[int] = 2
+    ELECTRODE_CHANNELS: ClassVar[int] = 16
+
+    def __init__(
+        self,
+        in_features: int,
+        mlp_features: Sequence[int],
+        block_channels: Sequence[int],
+        kernel_width: int,
+        hidden_size: int,
+        optimizer: DictConfig,
+        lr_scheduler: DictConfig,
+        decoder: DictConfig,
+        input_norm: bool = False,
+        bidirectional: bool = False,
+        num_layers: int = 1,
+        dropout: float = 0.0,
+    ) -> None:
+        super().__init__(decoder=decoder)
+        self.save_hyperparameters()
+
+        num_features = self.NUM_BANDS * mlp_features[-1]
+        encoder = GRUEncoder(
+            input_size=num_features,
+            hidden_size=hidden_size,
+            input_norm=input_norm,
+            bidirectional=bidirectional,
+            num_layers=num_layers,
+            dropout=dropout,
+        )
+
+        # inputs: (T, N, bands=2, electrode_channels=16, freq)
+        self.model = nn.Sequential(
+            # (T, N, bands=2, C=16, freq)
+            SpectrogramNorm(channels=self.NUM_BANDS * self.ELECTRODE_CHANNELS),
+            # (T, N, bands=2, mlp_features[-1])
+            MultiBandRotationInvariantMLP(
+                in_features=in_features,
+                mlp_features=mlp_features,
+                num_bands=self.NUM_BANDS,
+            ),
+            # (T, N, num_features)
+            nn.Flatten(start_dim=2),
+            # (T', N, num_features), T' = T - receptive field + 1
+            TDSConvEncoder(
+                num_features=num_features,
+                block_channels=block_channels,
+                kernel_width=kernel_width,
+            ),
+            # (T', N, encoder.out_features)
+            encoder,
+            # (T', N, num_classes)
+            nn.Linear(encoder.out_features, charset().num_classes),
+            nn.LogSoftmax(dim=-1),
+        )
