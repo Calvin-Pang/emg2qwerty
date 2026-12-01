@@ -278,3 +278,36 @@ class TDSConvEncoder(nn.Module):
 
     def forward(self, inputs: torch.Tensor) -> torch.Tensor:
         return self.tds_conv_blocks(inputs)  # (T, N, num_features)
+
+class GRUEncoder(nn.Module):
+    """GRU over time. If ``input_norm`` is True, a LayerNorm over the feature
+    dim is applied first, keeping GRU gate pre-activations out of the
+    saturated range of sigmoid/tanh (see experiments/01-gru).
+    If ``bidirectional`` is True, a second GRU reads the window backwards and
+    the outputs are concatenated, so ``out_features == 2 * hidden_size``.
+    ``num_layers`` stacks GRUs; ``dropout`` is applied between stacked layers
+    only (PyTorch semantics), so it has no effect when ``num_layers == 1``."""
+
+    def __init__(
+        self,
+        input_size: int,
+        hidden_size: int,
+        input_norm: bool = False,
+        bidirectional: bool = False,
+        num_layers: int = 1,
+        dropout: float = 0.0,
+    ) -> None:
+        super().__init__()
+        self.input_norm = nn.LayerNorm(input_size) if input_norm else nn.Identity()
+        self.gru = nn.GRU(
+            input_size=input_size,
+            hidden_size=hidden_size,
+            bidirectional=bidirectional,
+            num_layers=num_layers,
+            dropout=dropout,
+        )
+        self.out_features = hidden_size * (2 if bidirectional else 1)
+
+    def forward(self, inputs: torch.Tensor) -> torch.Tensor:
+        outputs, final_state = self.gru(self.input_norm(inputs))
+        return outputs
