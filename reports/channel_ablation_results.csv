@@ -1,0 +1,9 @@
+mode,keep_per_wrist,total_active_channels,train_seed,mask_seed,epochs,best_val_CER,test_CER,elapsed_minutes,checkpoint,log_path
+trained,16,32,1501,42,20,50.354454040527344,,217,logs/channel_ablation/20261201_092228/k16_train1501_mask42/checkpoints/epoch=18-step=36442.ckpt,logs/channel_ablation/20261201_092228/k16_train1501_mask42/console.log
+trained,16,32,1501,42,40,100.0,,404,logs/channel_ablation/20261201_165810/k16_train1501_mask42/checkpoints/epoch=0-step=1918.ckpt,logs/channel_ablation/20261201_165810/k16_train1501_mask42/console.log
+trained,12,24,1501,42,40,37.37261962890625,,353,logs/channel_ablation/20261201_165810/k12_train1501_mask42/checkpoints/epoch=38-step=74802.ckpt,logs/channel_ablation/20261201_165810/k12_train1501_mask42/console.log
+trained,8,16,1501,42,40,73.37173461914062,,399,logs/channel_ablation/20261201_165810/k8_train1501_mask42/checkpoints/epoch=30-step=59458.ckpt,logs/channel_ablation/20261201_165810/k8_train1501_mask42/console.log
+trained,4,8,1501,42,40,100.0,,362,logs/channel_ablation/20261201_165810/k4_train1501_mask42/checkpoints/epoch=0-step=1918.ckpt,logs/channel_ablation/20261201_165810/k4_train1501_mask42/console.log
+trained,2,4,1501,42,40,100.0,,359,logs/channel_ablation/20261201_165810/k2_train1501_mask42/checkpoints/epoch=0-step=1918.ckpt,logs/channel_ablation/20261201_165810/k2_train1501_mask42/console.log
+trained,16,32,1501,42,1,100.0,,4,logs/channel_ablation/20261205_094216/k16_train1501_mask42/checkpoints/epoch=0-step=1918.ckpt,logs/channel_ablation/20261205_094216/k16_train1501_mask42/console.log
+trained,16,32,1501,42,30,100.0,,161,logs/channel_ablation/20261205_095014/k16_train1501_mask42/checkpoints/epoch=0-step=1918.ckpt,logs/channel_ablation/20261205_095014/k16_train1501_mask42/console.log

@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, ClassVar
 
+from click.core import batch
 import numpy as np
 import pytorch_lightning as pl
 import torch
@@ -107,7 +108,7 @@ class WindowedEMGDataModule(pl.LightningDataModule):
             num_workers=self.num_workers,
             collate_fn=WindowedEMGDataset.collate,
             pin_memory=True,
-            persistent_workers=True,
+            persistent_workers=self.num_workers > 0,
         )
 
     def val_dataloader(self) -> DataLoader:
@@ -118,7 +119,7 @@ class WindowedEMGDataModule(pl.LightningDataModule):
             num_workers=self.num_workers,
             collate_fn=WindowedEMGDataset.collate,
             pin_memory=True,
-            persistent_workers=True,
+            persistent_workers=self.num_workers > 0,
         )
 
     def test_dataloader(self) -> DataLoader:
@@ -133,7 +134,7 @@ class WindowedEMGDataModule(pl.LightningDataModule):
             num_workers=self.num_workers,
             collate_fn=WindowedEMGDataset.collate,
             pin_memory=True,
-            persistent_workers=True,
+            persistent_workers=self.num_workers > 0,
         )
 
 
@@ -153,6 +154,9 @@ class TDSConvCTCModule(pl.LightningModule):
     ) -> None:
         super().__init__()
         self.save_hyperparameters()
+
+        self.temporal_receptive_field = len(block_channels) * (kernel_width - 1)
+        self.test_chunk_size = 2048
 
         num_features = self.NUM_BANDS * mlp_features[-1]
 
@@ -251,8 +255,262 @@ class TDSConvCTCModule(pl.LightningModule):
     def validation_step(self, *args, **kwargs) -> torch.Tensor:
         return self._step("val", *args, **kwargs)
 
-    def test_step(self, *args, **kwargs) -> torch.Tensor:
-        return self._step("test", *args, **kwargs)
+    #def test_step(self, *args, **kwargs) -> torch.Tensor:
+    #    return self._step("test", *args, **kwargs)
+    def test_step(
+        self, batch: dict[str, torch.Tensor], *args, **kwargs
+    ) -> torch.Tensor:
+        inputs = batch["inputs"]
+        targets = batch["targets"]
+        input_lengths = batch["input_lengths"]
+        target_lengths = batch["target_lengths"]
+
+        # Test dataloader uses batch_size=1.
+        if len(input_lengths) != 1:
+            raise ValueError("Chunked test inference requires batch_size=1.")
+
+        input_length = int(input_lengths[0].item())
+        receptive_field = self.temporal_receptive_field
+        output_length = input_length - receptive_field
+
+        if output_length <= 0:
+            raise ValueError("Test session is too short for the TDS encoder.")
+
+        # Process overlapping input chunks, preserving right context.
+        emission_chunks = []
+
+        for start in range(0, output_length, self.test_chunk_size):
+            end = min(
+                start + self.test_chunk_size + receptive_field,
+                input_length,
+            )
+
+            chunk = inputs[start:end, :1]
+            chunk_emissions = self.forward(chunk)
+
+            expected_length = end - start - receptive_field
+            if chunk_emissions.shape[0] != expected_length:
+                raise RuntimeError("Unexpected chunk emission length.")
+
+            emission_chunks.append(chunk_emissions)
+
+        # Reconstruct the complete session's emission sequence.
+        emissions = torch.cat(emission_chunks, dim=0)
+        emission_lengths = input_lengths - receptive_field
+
+        loss = self.ctc_loss(
+            log_probs=emissions,
+            targets=targets.transpose(0, 1),
+            input_lengths=emission_lengths,
+            target_lengths=target_lengths,
+        )
+
+        predictions = self.decoder.decode_batch(
+            emissions=emissions.detach().cpu().numpy(),
+            emission_lengths=emission_lengths.detach().cpu().numpy(),
+        )
+
+        target = LabelData.from_labels(
+            targets[: target_lengths[0], 0].detach().cpu().numpy()
+        )
+
+        self.metrics["test_metrics"].update(
+            prediction=predictions[0],
+            target=target,
+        )
+
+        self.log("test/loss", loss, batch_size=1, sync_dist=True)
+
+        return loss
+
+    def on_train_epoch_end(self) -> None:
+        self._epoch_end("train")
+
+    def on_validation_epoch_end(self) -> None:
+        self._epoch_end("val")
+
+    def on_test_epoch_end(self) -> None:
+        self._epoch_end("test")
+
+    def configure_optimizers(self) -> dict[str, Any]:
+        return utils.instantiate_optimizer_and_scheduler(
+            self.parameters(),
+            optimizer_config=self.hparams.optimizer,
+            lr_scheduler_config=self.hparams.lr_scheduler,
+        )
+
+
+class GRUCTCModule(pl.LightningModule):
+    NUM_BANDS: ClassVar[int] = 2
+    ELECTRODE_CHANNELS: ClassVar[int] = 16
+
+    def __init__(
+        self,
+        in_features: int,
+        mlp_features: Sequence[int],
+        hidden_size: int,
+        num_layers: int,
+        bidirectional: bool,
+        optimizer: DictConfig,
+        lr_scheduler: DictConfig,
+        decoder: DictConfig,
+    ) -> None:
+        super().__init__()
+        self.save_hyperparameters()
+
+        self.test_chunk_size = 2048
+        num_features = self.NUM_BANDS * mlp_features[-1]
+        directions = 2 if bidirectional else 1
+
+        self.feature_extractor = nn.Sequential(
+            SpectrogramNorm(
+                channels=self.NUM_BANDS * self.ELECTRODE_CHANNELS
+            ),
+            MultiBandRotationInvariantMLP(
+                in_features=in_features,
+                mlp_features=mlp_features,
+                num_bands=self.NUM_BANDS,
+            ),
+            nn.Flatten(start_dim=2),
+        )
+
+        self.gru = nn.GRU(
+            input_size=num_features,
+            hidden_size=hidden_size,
+            num_layers=num_layers,
+            bidirectional=bidirectional,
+            batch_first=False,
+        )
+
+        self.classifier = nn.Linear(
+            hidden_size * directions,
+            charset().num_classes,
+        )
+        self.log_softmax = nn.LogSoftmax(dim=-1)
+
+        self.ctc_loss = nn.CTCLoss(blank=charset().null_class)
+        self.decoder = instantiate(decoder)
+
+        metrics = MetricCollection([CharacterErrorRates()])
+        self.metrics = nn.ModuleDict(
+            {
+                f"{phase}_metrics": metrics.clone(prefix=f"{phase}/")
+                for phase in ["train", "val", "test"]
+            }
+        )
+
+    def forward(
+        self,
+        inputs: torch.Tensor,
+        hidden: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        features = self.feature_extractor(inputs)
+        outputs, hidden = self.gru(features, hidden)
+        emissions = self.log_softmax(self.classifier(outputs))
+        return emissions, hidden
+
+    def _step(
+        self, phase: str, batch: dict[str, torch.Tensor], *args, **kwargs
+    ) -> torch.Tensor:
+        inputs = batch["inputs"]
+        targets = batch["targets"]
+        input_lengths = batch["input_lengths"]
+        target_lengths = batch["target_lengths"]
+        batch_size = len(input_lengths)
+
+        emissions, _ = self.forward(inputs)
+        emission_lengths = input_lengths
+
+        loss = self.ctc_loss(
+            log_probs=emissions,
+            targets=targets.transpose(0, 1),
+            input_lengths=emission_lengths,
+            target_lengths=target_lengths,
+        )
+
+        predictions = self.decoder.decode_batch(
+            emissions=emissions.detach().cpu().numpy(),
+            emission_lengths=emission_lengths.detach().cpu().numpy(),
+        )
+
+        targets_np = targets.detach().cpu().numpy()
+        lengths_np = target_lengths.detach().cpu().numpy()
+
+        metrics = self.metrics[f"{phase}_metrics"]
+        for i in range(batch_size):
+            target = LabelData.from_labels(
+                targets_np[:lengths_np[i], i]
+            )
+            metrics.update(
+                prediction=predictions[i],
+                target=target,
+            )
+
+        self.log(
+            f"{phase}/loss",
+            loss,
+            batch_size=batch_size,
+            sync_dist=True,
+        )
+        return loss
+
+    def training_step(self, batch, *args, **kwargs):
+        return self._step("train", batch, *args, **kwargs)
+
+    def validation_step(self, batch, *args, **kwargs):
+        return self._step("val", batch, *args, **kwargs)
+
+    def test_step(self, batch, *args, **kwargs):
+        inputs = batch["inputs"]
+        targets = batch["targets"]
+        input_lengths = batch["input_lengths"]
+        target_lengths = batch["target_lengths"]
+
+        if len(input_lengths) != 1:
+            raise ValueError("Chunked GRU test requires batch_size=1.")
+
+        input_length = int(input_lengths[0].item())
+        hidden = None
+        emission_chunks = []
+
+        for start in range(0, input_length, self.test_chunk_size):
+            end = min(start + self.test_chunk_size, input_length)
+            chunk = inputs[start:end, :1]
+
+            chunk_emissions, hidden = self.forward(chunk, hidden)
+            emission_chunks.append(chunk_emissions)
+
+        emissions = torch.cat(emission_chunks, dim=0)
+        emission_lengths = input_lengths
+
+        loss = self.ctc_loss(
+            log_probs=emissions,
+            targets=targets.transpose(0, 1),
+            input_lengths=emission_lengths,
+            target_lengths=target_lengths,
+        )
+
+        predictions = self.decoder.decode_batch(
+            emissions=emissions.detach().cpu().numpy(),
+            emission_lengths=emission_lengths.detach().cpu().numpy(),
+        )
+
+        target = LabelData.from_labels(
+            targets[:target_lengths[0], 0].detach().cpu().numpy()
+        )
+
+        self.metrics["test_metrics"].update(
+            prediction=predictions[0],
+            target=target,
+        )
+
+        self.log("test/loss", loss, batch_size=1, sync_dist=True)
+        return loss
+
+    def _epoch_end(self, phase: str) -> None:
+        metrics = self.metrics[f"{phase}_metrics"]
+        self.log_dict(metrics.compute(), sync_dist=True)
+        metrics.reset()
 
     def on_train_epoch_end(self) -> None:
         self._epoch_end("train")

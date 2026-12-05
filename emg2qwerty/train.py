@@ -5,6 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 import logging
+from logging import config
 import os
 import pprint
 from collections.abc import Sequence
@@ -15,6 +16,7 @@ import hydra
 import pytorch_lightning as pl
 from hydra.utils import get_original_cwd, instantiate
 from omegaconf import DictConfig, ListConfig, OmegaConf
+from pytorch_lightning import trainer
 
 from emg2qwerty import transforms, utils
 from emg2qwerty.transforms import Transform
@@ -112,8 +114,13 @@ def main(config: DictConfig):
 
     # Validate and test on the best checkpoint (if training), or on the
     # loaded `config.checkpoint` (otherwise)
+    #val_metrics = trainer.validate(module, datamodule)
+    #test_metrics = trainer.test(module, datamodule)
     val_metrics = trainer.validate(module, datamodule)
-    test_metrics = trainer.test(module, datamodule)
+
+    test_metrics = None
+    if config.get("run_test", True):
+        test_metrics = trainer.test(module, datamodule)
 
     results = {
         "val_metrics": val_metrics,

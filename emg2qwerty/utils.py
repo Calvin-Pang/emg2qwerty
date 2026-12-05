@@ -28,6 +28,13 @@ def instantiate_optimizer_and_scheduler(
 
 
 def get_last_checkpoint(checkpoint_dir: Path) -> Path | None:
+    # Prefer Lightning's rolling checkpoint for full training recovery.
+    last_checkpoint = checkpoint_dir / "last.ckpt"
+    if last_checkpoint.is_file():
+        return last_checkpoint
+
+    # Fall back to the most recently modified checkpoint if last.ckpt
+    # is not available.
     checkpoints = list(checkpoint_dir.glob("*.ckpt"))
     if not checkpoints:
         return None

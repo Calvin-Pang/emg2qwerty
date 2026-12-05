@@ -1,0 +1,111 @@
+\documentclass{article}
+\usepackage[final]{neurips_2024}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{url}
+
+\title{How Many sEMG Electrode Channels Are Needed for Keystroke Decoding?\\A Controlled Channel-Ablation Study}
+
+\author{[Group member names]\\
+Department of Electrical and Computer Engineering\\
+University of California, Los Angeles}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We investigate how the number of surface electromyography (sEMG) electrode channels affects personalized keystroke decoding. Using subject 89335547 from the emg2qwerty dataset, we retain $K\in\{16,12,8,4,2\}$ channels per wrist (32, 24, 16, 8, and 4 active channels in total) and zero the remaining raw channels before spectrogram construction. Each condition uses the same TDS-CTC architecture, preprocessing pipeline, data split, and training protocol. The course handout reports approximately 30\% validation character error rate (CER) for a 40-epoch full-channel baseline \citep{diggavi2026handout18}; this is a reference result rather than a measurement from our runs. \textbf{[Replace this sentence with the measured validation/test results and principal finding after completing the runs.]}
+\end{abstract}
+
+\section{Introduction}
+A practical sEMG keyboard interface should ideally decode typed characters with fewer electrodes, since fewer sensors can reduce hardware cost, setup complexity, and sensitivity to electrode placement. However, electrodes may capture complementary muscle activity, so aggressive channel reduction can remove information needed to distinguish similar keystrokes. This motivates a controlled question: how does decoding performance change as the number of available electrode channels is reduced while the model and data protocol remain fixed?
+
+We focus on the course-prescribed single-subject setting (subject 89335547) and the provided train/validation/test split. Our primary comparisons are:
+\begin{itemize}
+  \item a full-channel TDS-CTC control using all 32 channels;
+  \item separately trained models retaining 12, 8, 4, or 2 channels per wrist;
+  \item an optional inference-only mask experiment to distinguish model sensitivity from the ability to adapt during retraining.
+\end{itemize}
+The main hypothesis is that moderate channel reduction may preserve much of the decoding signal because neighboring electrodes can be redundant, while sufficiently aggressive reduction will increase CER. This is a hypothesis to test, not an observed result.
+
+\section{Methods}
+\subsection{Dataset and split}
+The emg2qwerty dataset records two wrist bands, each with 16 electrode channels sampled at 2 kHz \citep{sivakumar2024emg2qwerty}. We use the course-provided subject 89335547 and retain the train, validation, and test sessions listed in \texttt{config/user/single\_user.yaml}. The current configuration contains 16 training sessions, one validation session, and one held-out test session. We do not regenerate or modify these splits. The handout recommends CTC training and character error rate evaluation because the key sequence is not frame-aligned \citep{graves2006ctc,diggavi2026handout18}.
+
+\subsection{Channel masking}
+Let $x\in\mathbb{R}^{T\times 2\times 16}$ be the raw two-band EMG tensor after the repository's \texttt{ToTensor} transform. For each band $b$, a seeded permutation selects a fixed subset $S_b$ with $|S_b|=K$. The masked input is
+\[
+  \tilde{x}_{t,b,c}=x_{t,b,c}\,\mathbb{1}[c\in S_b].
+\]
+The same selected channels are used for every window and for train, validation, and test. Independent subsets are selected for the left and right wrists. A shared seed makes the subsets deterministic and nested as $K$ increases, reducing variation due solely to which channels happened to be retained. The mask is applied to raw EMG immediately after tensor conversion and before band rotation, temporal alignment jitter, and the log-spectrogram transform. Zeroing before the spectrogram prevents the removed raw channels from contributing spectral energy.
+
+We retain the tensor dimensions and the TDS-CTC architecture for all conditions. In particular, the baseline's 16-channel-per-band spectrogram input remains the same shape; removed channels contain no time-varying EMG information. This isolates the effect of channel availability without changing the number of model parameters.
+
+\begin{table}[t]
+\caption{Planned channel-count conditions.}
+\label{tab:channels}
+\centering
+\begin{tabular}{rrrr}
+\toprule
+$K$ per wrist & Total active & Fraction retained & Condition\\
+\midrule
+16 & 32 & 100\% & Full-channel control\\
+12 & 24 & 75\% & Mild reduction\\
+8  & 16 & 50\% & Half-channel\\
+4  & 8  & 25\% & Strong reduction\\
+2  & 4  & 12.5\% & Extreme reduction\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Model and training protocol}
+We use the provided TDS-Conv-CTC model and greedy CTC decoder. The course repository's model configuration uses 33 spectrogram frequency bins per electrode, 16 electrodes per band (528 input features per band), a 384-unit MLP, four TDS blocks with 24 channels each, and temporal kernel width 32 \citep{calvinpangcourse2026}. The transform pipeline uses a 64-point spectrogram with hop length 16, band-rotation augmentation, temporal alignment jitter, and SpecAugment. The channel mask is the only intended experimental change.
+
+We train each channel-count condition from scratch for 40 epochs with batch size 32, Adam at learning rate $10^{-3}$, and the repository's 10-epoch warm-up plus cosine-annealing learning-rate schedule. The initial sweep uses training seed 1501 and mask seed 42; additional training and mask seeds should be run when compute permits. The best checkpoint is selected using validation CER. Test CER is reported only as the held-out final evaluation and is not used for tuning.
+
+\subsection{Evaluation}
+We report character error rate,
+\[
+  \mathrm{CER}=\frac{S+D+I}{N_{\mathrm{char}}},
+\]
+where $S$, $D$, and $I$ denote substitutions, deletions, and insertions, respectively. Lower CER indicates better decoding. For repeated runs, we report the mean and standard deviation over runs for each channel count.
+
+\section{Results}
+The course handout reports an approximate validation CER of 30\% for a 40-epoch baseline trained on the same single subject using Google Colab \citep{diggavi2026handout18}. This value is an external reference and is not presented as a measurement from our environment. The experiments in this report must be run locally or on the team's selected compute resource before the table below is finalized.
+
+\begin{table}[t]
+\caption{Measured performance. Replace pending entries with final run outputs; do not infer or interpolate CER values.}
+\label{tab:results}
+\centering
+\begin{tabular}{rrrr}
+\toprule
+$K$ per wrist & Total active & Validation CER & Test CER\\
+\midrule
+16 & 32 & Pending & Pending\\
+12 & 24 & Pending & Pending\\
+8  & 16 & Pending & Pending\\
+4  & 8  & Pending & Pending\\
+2  & 4  & Pending & Pending\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Results status.} At the time this draft was prepared, no training or evaluation run on subject 89335547 had been executed in the report-building environment, and no local run logs or checkpoints were available. Consequently, no new CER values are claimed. After execution, add the validation-CER versus active-channel plot from \texttt{scripts/summarize\_channel\_ablation.py}, report the best validation checkpoint for each condition, and update this section with the measured ranking and differences.
+
+\section{Discussion}
+The central comparison is not only whether CER increases as channels are removed, but also where the performance curve begins to deteriorate sharply. A relatively flat curve from 32 to 16 active channels would suggest redundancy among the recorded electrodes for this subject and session split. A steep increase at lower channel counts would indicate that the remaining electrodes no longer capture sufficient complementary muscle activity. Differences among channel subsets or random seeds would indicate sensitivity to electrode placement rather than channel count alone.
+
+The optional inference-only experiment provides a useful second view. If masking channels at inference causes a larger CER increase than training a model from scratch with the same reduced channel count, the network can adapt to a reduced sensor set during training. If the two curves are similar, the missing channels may provide information that is difficult to recover through adaptation. These interpretations must be grounded in the completed results.
+
+The primary limitation is that the initial sweep uses one deterministic channel subset seed and one training seed. A follow-up should repeat the experiments with multiple independent mask seeds and training seeds. In addition, zero placeholders preserve the original tensor dimensions and model parameterization: this isolates the information removed by channel ablation, but it does not measure the compute or parameter savings of redesigning the network for fewer input features. The study is also personalized to one subject and one provided split, so results should not be generalized to all users without additional subjects.
+
+\section*{Contribution Statement}
+[Replace with the actual group contribution statement. Suggested entry for the assigned channel-ablation contributor: designed the channel-count comparison, implemented the fixed channel mask and experiment runner, executed or analyzed the assigned runs, and drafted the channel-ablation portion of the report. Add each teammate's actual responsibilities; do not claim work that was not performed.]
+
+\section*{AI Usage Statement}
+ChatGPT (OpenAI) was used to assist with experiment design, implementation scaffolding for the deterministic channel mask and experiment scripts, and report drafting. The project team is responsible for reviewing and understanding the code, executing the experiments, validating all metrics, and revising the write-up. No model performance result in this draft was generated or estimated by the AI system.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}
